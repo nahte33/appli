@@ -1,0 +1,13 @@
+name = "appli"
+main = "src/worker.js"
+compatibility_date = "2026-01-01"
+
+[assets]
+directory = "./public"
+
+# Sans "id", Cloudflare crée l'espace de stockage au premier déploiement.
+[[kv_namespaces]]
+binding = "HEALTH"
+
+[triggers]
+crons = ["7 * * * *"]

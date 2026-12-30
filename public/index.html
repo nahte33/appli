@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ma santé</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f9f9f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1 id="title"></h1><button id="gear" class="round" aria-label="Réglages">⚙︎</button></header>
+<div id="banner" hidden></div>
+<main id="view"></main>
+<nav aria-label="Navigation">
+  <button data-tab="health">Santé</button>
+  <button data-tab="cal">Calendrier</button>
+</nav>
+<dialog id="sheet"><div id="sheetBody"></div></dialog>
+<input id="file" type="file" accept=".json,application/json" multiple hidden>
+<script type="module" src="app.js"></script>
+</body>
+</html>
