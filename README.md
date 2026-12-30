@@ -1,11 +1,11 @@
 # Ma santé
 
-Une app web pour iPhone et ordinateur qui réunit les données de l'Apple Watch et de l'Oura Ring :
+Une app web pour iPhone et ordinateur, en deux pages :
 
-- **Santé** : scores Oura, sommeil, variabilité et fréquence cardiaques, pas, calories, oxygène, respiration, température, VO₂ max, poids. Touche une mesure pour voir son historique, montre et bague côte à côte.
-- **Calendrier** : tous les entraînements, une couleur par type (modifiable). Une séance vue par les deux appareils ne compte qu'une fois.
+- **Santé** : uniquement les données de l'Oura Ring (scores, sommeil, cœur, respiration, oxygène, température, pas, calories). Touche une mesure pour voir son historique.
+- **Calendrier** : uniquement les entraînements de l'Apple Watch, une couleur par activité (modifiable), et les heures passées sur chacune dans la semaine. Touche un jour pour voir sa semaine.
 
-Un seul serveur Cloudflare héberge l'app, reçoit l'Apple Watch (via Health Auto Export) et interroge Oura toutes les heures.
+Un seul serveur Cloudflare héberge l'app, reçoit les séances de l'Apple Watch (via Health Auto Export) et interroge Oura toutes les heures.
 Ce dépôt ne contient ni données ni mots de passe.
 
 ## Installation
@@ -24,12 +24,12 @@ Dans le Worker → **Settings** → **Variables and Secrets**, ajouter en type *
 | `OURA_CLIENT_ID` et `OURA_CLIENT_SECRET` | ceux de ton application Oura (déjà dans le fichier `.env` du script `oura.js`) |
 
 ### 3. Apple Watch
-Dans Health Auto Export, créer **deux** automatisations « REST API », l'une pour les mesures (*Health Metrics*), l'autre pour les entraînements (*Workouts*) :
+Dans Health Auto Export, créer **une** automatisation « REST API » :
+- Type de données : **Workouts** (entraînements), rien d'autre
 - URL : `https://appli.TONNOM.workers.dev/api/apple`
-- Format : JSON, agrégation **par jour** pour les mesures
+- Format : JSON
 - En-tête : `Authorization` = `Bearer ` suivi du `HAE_TOKEN`
 
-Mesures à cocher : Heart Rate Variability, Resting Heart Rate, Step Count, Active Energy, Sleep Analysis, Blood Oxygen, Respiratory Rate, VO2 Max, Weight.
 Faire ensuite un export manuel sur une longue période pour récupérer l'historique.
 
 ### 4. Oura
@@ -40,7 +40,7 @@ Faire ensuite un export manuel sur une longue période pour récupérer l'histor
 Ouvrir l'adresse dans Safari → Partager → **Sur l'écran d'accueil**, puis saisir le code dans ⚙︎.
 
 ## Sans serveur
-⚙︎ → **Importer un fichier** accepte un export JSON de Health Auto Export et les fichiers `oura_brut_….json` du script Oura.
+⚙︎ → **Importer un fichier** accepte un export JSON d'entraînements de Health Auto Export et les fichiers `oura_brut_….json` du script Oura.
 
 ## Développement
 `npm install`, `npm test`, `npm run dev` (secrets locaux dans `.dev.vars`).

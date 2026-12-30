@@ -1,25 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseApple, parseOura, parseFile, mergeWorkouts, mergeInto, emptyStore, assignColors, typeOf, toMs, latest, METRICS } from "../public/core.js";
+import { parseApple, parseOura, parseFile, listWorkouts, weekTotals, assignColors, typeOf, toMs } from "../public/core.js";
 import worker, { syncOura } from "../src/worker.js";
 
 const aw = (name, start, end, extra = {}) => ({ name, start: `2026-10-04 ${start}:00 +0200`, end: `2026-10-04 ${end}:00 +0200`, ...extra });
-const ow = (activity, start, end) => ({ id: activity + start, activity, day: "2026-10-04", start_datetime: `2026-10-04T${start}:00.000+02:00`, end_datetime: `2026-10-04T${end}:00+02:00`, calories: 300 });
 
 test("les deux formats de date donnent le même instant", () => {
   assert.equal(toMs("2026-10-04 18:00:00 +0200"), toMs("2026-10-04T18:00:00.000+02:00"));
 });
-test("Apple : somme les pas, moyenne la VFC, convertit les unités", () => {
-  const { apple } = parseApple({ data: { metrics: [
-    { name: "step_count", data: [{ date: "2026-10-04 08:00:00 +0200", qty: 100 }, { date: "2026-10-04 09:00:00 +0200", qty: 50 }] },
-    { name: "heart_rate_variability", data: [{ date: "2026-10-04 08:00:00 +0200", qty: 40 }, { date: "2026-10-04 09:00:00 +0200", qty: 60 }] },
-    { name: "active_energy", units: "kJ", data: [{ date: "2026-10-04", qty: 418.4 }] },
-    { name: "sleep_analysis", units: "hr", data: [{ date: "2026-10-04", totalSleep: 0, core: 4, deep: 1, rem: 2 }] },
-  ] } });
-  assert.equal(apple.steps["2026-10-04"], 150);
-  assert.equal(apple.hrv["2026-10-04"], 50);
-  assert.ok(Math.abs(apple.energy["2026-10-04"] - 100) < 1e-9);
-  assert.equal(apple.sleep["2026-10-04"], 7);
+test("Apple : seuls les entraînements sont lus, énergie en kcal", () => {
+  const st = parseApple({ data: { metrics: [{ name: "step_count", data: [{ date: "2026-10-04", qty: 1 }] }],
+    workouts: [aw("Yoga", "18:00", "19:00", { duration: 3000, activeEnergyBurned: { qty: 418.4, units: "kJ" } })] } });
+  assert.deepEqual(st.oura, {});
+  const [w] = Object.values(st.workouts);
+  assert.equal(w.min, 50); assert.equal(Math.round(w.kcal), 100); assert.equal(w.time, "18:00");
 });
 test("Oura : nuit principale, sans la sieste", () => {
   const { oura } = parseOura({ sleep: [
@@ -28,14 +22,18 @@ test("Oura : nuit principale, sans la sieste", () => {
   assert.equal(oura.sleep["2026-10-04"], 7);
   assert.equal(oura.hrv["2026-10-04"], 70);
 });
-test("une séance vue par la montre et la bague ne compte qu'une fois", () => {
-  const st = mergeInto(parseApple({ workouts: [aw("Other", "18:00", "19:00")] }), parseOura({ workout: [ow("strength_training", "18:05", "18:55"), ow("cycling", "20:00", "20:30")] }));
-  const l = mergeWorkouts(st.workouts);
-  assert.deepEqual(l.map((w) => w.type.label), ["Musculation", "Vélo"]);
-  assert.deepEqual(l[0].sources, ["apple", "oura"]);
+test("Oura : ses entraînements sont ignorés", () => {
+  assert.deepEqual(parseOura({ daily_sleep: [], workout: [{ id: "1", activity: "running", start_datetime: "2026-10-04T18:00:00+02:00", end_datetime: "2026-10-04T19:00:00+02:00" }] }).workouts, {});
 });
-test("deux séances différentes de la montre restent séparées", () => {
-  assert.equal(mergeWorkouts(parseApple({ workouts: [aw("Outdoor Run", "18:00", "18:30"), aw("Yoga", "18:30", "19:00")] }).workouts).length, 2);
+test("doublon du même type retiré, séances différentes gardées", () => {
+  const l = listWorkouts(parseApple({ workouts: [aw("Outdoor Run", "18:00", "18:30"), aw("Running", "18:01", "18:29"), aw("Yoga", "18:30", "19:00")] }).workouts);
+  assert.deepEqual(l.map((w) => w.type.label), ["Course", "Yoga & mobilité"]);
+});
+test("heures par activité, du lundi au dimanche", () => {
+  const on = (d, name, min) => ({ name, start: `${d} 10:00:00 +0200`, duration: min * 60 });
+  const l = listWorkouts(parseApple({ workouts: [on("2026-09-27", "Yoga", 99), on("2026-09-28", "Yoga", 30), on("2026-10-01", "Running", 60), on("2026-10-04", "Yoga", 45), on("2026-10-05", "Yoga", 99)] }).workouts);
+  for (const d of ["2026-09-28", "2026-10-04"])
+    assert.deepEqual(weekTotals(l, d).map((t) => [t.label, t.n, t.min]), [["Yoga & mobilité", 2, 75], ["Course", 1, 60]]);
 });
 test("types en français et en anglais", () => {
   for (const [n, t] of [["Traditional Strength Training", "Musculation"], ["Musculation", "Musculation"], ["Course en extérieur", "Course"], ["Indoor Run", "Course"], ["Marche en extérieur", "Marche"], ["High Intensity Interval Training", "HIIT"], ["Rowing", "Rameur"], ["Cross Training", "HIIT"], ["surfing", "Surfing"]])
@@ -46,13 +44,6 @@ test("couleurs toutes différentes et stables", () => {
   const a = assignColors(labels.slice(0, 5)), b = assignColors(labels.reverse(), a);
   assert.equal(new Set(Object.values(b)).size, 40);
   for (const k in a) assert.equal(a[k], b[k]);
-});
-test("source de secours quand la préférée est en retard", () => {
-  const m = METRICS.find((x) => x.k === "hrv"), st = emptyStore();
-  st.oura.hrv = { "2026-10-01": 70 }; st.apple.hrv = { "2026-10-04": 50 };
-  assert.equal(latest(st, m).source, "oura");
-  st.apple.hrv["2026-10-05"] = 51;
-  assert.equal(latest(st, m).source, "apple");
 });
 test("fichier inconnu refusé", () => assert.throws(() => parseFile({ a: 1 })));
 
@@ -73,13 +64,14 @@ test("serveur : jetons séparés, et refus si aucun secret n'est défini", async
   delete e.APP_TOKEN;
   assert.equal((await call(e, "GET", "/api/data", "undefined")).status, 401);
 });
-test("serveur : un nouvel envoi met à jour le jour, et le GPS n'est pas gardé", async () => {
-  const e = env(), send = (qty) => call(e, "POST", "/api/apple", "hae", { data: { metrics: [{ name: "step_count", units: "count", data: [{ date: new Date().toISOString().slice(0, 10) + " 00:00:00 +0100", qty }] }], workouts: [aw("Outdoor Run", "18:00", "18:30", { id: "a", route: [{ lat: 1 }] })] } });
-  await send(100); await send(900);
+test("serveur : séance renvoyée non doublée, ni GPS ni mesures gardés", async () => {
+  const e = env(), send = () => call(e, "POST", "/api/apple", "hae", { data: { metrics: [{ name: "step_count", data: [{ date: "2026-10-04", qty: 1 }] }], workouts: [aw("Outdoor Run", "18:00", "18:30", { id: "a", route: [{ lat: 1 }] })] } });
+  await send(); await send();
   const d = await (await call(e, "GET", "/api/data", "app")).json();
-  assert.equal(Object.values(parseApple(d.apple).apple.steps)[0], 900);
+  assert.deepEqual(Object.keys(d.apple), ["workouts"]);
   assert.equal(d.apple.workouts.length, 1);
   assert.ok(!("route" in d.apple.workouts[0]));
+  assert.deepEqual([...e.kv.keys()], ["apple:workouts"]);
 });
 test("serveur : connexion Oura, état signé, renouvellement du jeton", async (t) => {
   const e = env(), asked = [];

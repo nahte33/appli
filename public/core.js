@@ -1,28 +1,23 @@
-// Lecture et fusion des données Apple (Health Auto Export) et Oura (API v2).
+// Santé = Oura uniquement. Calendrier = entraînements de l'Apple Watch uniquement.
 // Aucune dépendance au navigateur : ce fichier est testé avec `npm test`.
 
-export const METRICS = [
-  { k: "sleep", label: "Sommeil", unit: "h", prefer: "oura", fmt: "hours" },
-  { k: "hrv", label: "Variabilité cardiaque", unit: "ms", dec: 0, prefer: "oura",
-    note: "Apple et Oura ne calculent pas la même chose (SDNN ponctuel d'un côté, rMSSD de la nuit de l'autre) : compare chaque courbe à elle-même, pas l'une à l'autre." },
-  { k: "rhr", label: "Fréquence cardiaque au repos", unit: "bpm", dec: 0, prefer: "oura",
-    note: "Oura donne la valeur la plus basse de la nuit, Apple une estimation sur la journée : un écart entre les deux est normal." },
-  { k: "steps", label: "Pas", unit: "", dec: 0, prefer: "apple", cumul: true },
-  { k: "energy", label: "Calories actives", unit: "kcal", dec: 0, prefer: "apple", cumul: true },
-  { k: "spo2", label: "Oxygène sanguin", unit: "%", dec: 0, prefer: "oura" },
-  { k: "resp", label: "Fréquence respiratoire", unit: "/min", dec: 1, prefer: "oura" },
-  { k: "temp", label: "Écart de température", unit: "°C", dec: 1, prefer: "oura", signed: true },
-  { k: "vo2", label: "VO₂ max", unit: "ml/kg/min", dec: 1, prefer: "apple" },
-  { k: "weight", label: "Poids", unit: "kg", dec: 1, prefer: "apple" },
-];
 export const SCORES = [
   { k: "readiness", label: "Récupération" },
   { k: "sleepScore", label: "Sommeil" },
   { k: "activityScore", label: "Activité" },
 ];
-export const SOURCES = { apple: "Apple Watch", oura: "Oura" };
+export const METRICS = [
+  { k: "sleep", label: "Sommeil", unit: "h", fmt: "hours" },
+  { k: "hrv", label: "Variabilité cardiaque", unit: "ms", dec: 0 },
+  { k: "rhr", label: "Fréquence cardiaque au repos", unit: "bpm", dec: 0 },
+  { k: "resp", label: "Fréquence respiratoire", unit: "/min", dec: 1 },
+  { k: "spo2", label: "Oxygène sanguin", unit: "%", dec: 0 },
+  { k: "temp", label: "Écart de température", unit: "°C", dec: 1, signed: true },
+  { k: "steps", label: "Pas", unit: "", dec: 0, cumul: true },
+  { k: "energy", label: "Calories actives", unit: "kcal", dec: 0, cumul: true },
+];
 
-export const emptyStore = () => ({ apple: {}, oura: {}, workouts: {} });
+export const emptyStore = () => ({ oura: {}, workouts: {} });
 
 const num = (v) => {
   if (v && typeof v === "object") v = v.qty;
@@ -41,52 +36,10 @@ export function toMs(s) {
   return Number.isNaN(t) ? null : t;
 }
 
-// ---------- Apple Watch, via Health Auto Export ----------
-const APPLE = {
-  heart_rate_variability: "hrv", heart_rate_variability_sdnn: "hrv",
-  resting_heart_rate: "rhr", step_count: "steps", active_energy: "energy",
-  blood_oxygen_saturation: "spo2", respiratory_rate: "resp",
-  vo2_max: "vo2", vo2max: "vo2", weight_body_mass: "weight", body_mass: "weight",
-};
-export const APPLE_NAMES = [...Object.keys(APPLE), "sleep_analysis"];
-
+// ---------- entraînements Apple Watch, via Health Auto Export ----------
 export function parseApple(json) {
   const d = json?.data ?? json ?? {};
   const out = emptyStore();
-  for (const m of d.metrics || []) {
-    const name = String(m.name || "").toLowerCase();
-    const units = String(m.units || "").toLowerCase();
-    if (name === "sleep_analysis") {
-      const days = (out.apple.sleep ||= {});
-      for (const p of m.data || []) {
-        const day = dayOf(p.date || p.sleepEnd || p.endDate);
-        let v = num(p.totalSleep) || num(p.asleep) ||
-          (num(p.core) || 0) + (num(p.deep) || 0) + (num(p.rem) || 0);
-        if (!day || !v) continue;
-        if (units.startsWith("min") || v > 24) v /= 60;
-        days[day] = Math.max(days[day] || 0, v);
-      }
-      continue;
-    }
-    const k = APPLE[name];
-    if (!k) continue;
-    const by = {};
-    for (const p of m.data || []) {
-      const day = dayOf(p.date);
-      let v = num(p.qty) ?? num(p.Avg);
-      if (!day || v == null) continue;
-      if (k === "energy" && units === "kj") v /= 4.184;
-      if (k === "weight" && units.startsWith("lb")) v *= 0.45359237;
-      if (k === "spo2" && v <= 1) v *= 100;
-      (by[day] ||= []).push(v);
-    }
-    const days = (out.apple[k] ||= {});
-    const sum = k === "steps" || k === "energy";
-    for (const [day, a] of Object.entries(by)) {
-      const t = a.reduce((x, y) => x + y, 0);
-      days[day] = sum ? t : t / a.length;
-    }
-  }
   for (const w of d.workouts || []) {
     const day = dayOf(w.start);
     const start = toMs(w.start);
@@ -100,11 +53,10 @@ export function parseApple(json) {
     let km = num(w.distance);
     const du = String(w.distance?.units || "km").toLowerCase();
     if (km != null) km = du === "mi" ? km * 1.609344 : du === "m" ? km / 1000 : km;
-    const id = `apple:${w.id || w.name + "|" + w.start}`;
+    const id = w.id || w.name + "|" + w.start;
     out.workouts[id] = {
-      id, source: "apple", name: String(w.name || "Autre"), day, time: w.start.slice(11, 16),
+      id, name: String(w.name || "Autre"), day, time: w.start.slice(11, 16),
       start, end, min: dur ? dur / 60 : (end - start) / 60000, kcal, km,
-      hr: num(w.avgHeartRate) ?? num(w.heartRate?.avg),
     };
   }
   return out;
@@ -137,30 +89,19 @@ export function parseOura(json) {
     put("rhr", x.day, x.lowest_heart_rate);
     put("resp", x.day, x.average_breath);
   }
-  for (const w of json.workout || []) {
-    const start = toMs(w.start_datetime), end = toMs(w.end_datetime);
-    if (start == null || end == null) continue;
-    const id = `oura:${w.id || w.activity + "|" + w.start_datetime}`;
-    out.workouts[id] = {
-      id, source: "oura", name: String(w.activity || "Autre"), day: w.day || dayOf(w.start_datetime),
-      time: w.start_datetime.slice(11, 16), start, end, min: (end - start) / 60000,
-      kcal: num(w.calories), km: num(w.distance) ? num(w.distance) / 1000 : null, hr: null,
-    };
-  }
   return out;
 }
 
 export function parseFile(json) {
   const d = json?.data ?? json;
-  if (Array.isArray(d?.metrics) || Array.isArray(d?.workouts)) return parseApple(json);
-  if (["daily_sleep", "sleep", "daily_readiness", "daily_activity", "workout"].some((k) => Array.isArray(json?.[k])))
+  if (Array.isArray(d?.workouts)) return parseApple(json);
+  if (["daily_sleep", "sleep", "daily_readiness", "daily_activity"].some((k) => Array.isArray(json?.[k])))
     return parseOura(json);
-  throw new Error("format non reconnu (attendu : JSON de Health Auto Export ou d'Oura)");
+  throw new Error("format non reconnu (attendu : entraînements de Health Auto Export, ou données Oura)");
 }
 
 export function mergeInto(store, add) {
-  for (const s of ["apple", "oura"])
-    for (const [k, days] of Object.entries(add[s])) Object.assign((store[s][k] ||= {}), days);
+  for (const [k, days] of Object.entries(add.oura)) Object.assign((store.oura[k] ||= {}), days);
   Object.assign(store.workouts, add.workouts);
   return store;
 }
@@ -191,24 +132,30 @@ export function typeOf(name) {
   return { label: s[0].toUpperCase() + s.slice(1), icon: "💪" };
 }
 
-// Une même séance est souvent vue par la montre ET par la bague : on n'en garde
-// qu'une si elles se chevauchent sur au moins la moitié de la plus courte.
-export function mergeWorkouts(all) {
+// Séances triées. Si deux séances du même type se chevauchent (une autre app a
+// recopié la même dans Apple Santé), une seule compte.
+export function listWorkouts(all) {
   const kept = [];
-  const list = Object.values(all).map((w) => ({ ...w, type: typeOf(w.name), sources: [w.source] }))
-    .sort((a, b) => (a.source === b.source ? a.start - b.start : a.source === "apple" ? -1 : 1));
-  for (const w of list) {
-    const twin = kept.find((x) => {
-      if (x.source === w.source && x.type.label !== w.type.label) return false;
-      const shared = Math.min(x.end, w.end) - Math.max(x.start, w.start);
-      return shared > 0 && shared >= 0.5 * Math.min(x.end - x.start, w.end - w.start);
-    });
-    if (!twin) { kept.push(w); continue; }
-    if (!twin.sources.includes(w.source)) twin.sources.push(w.source);
-    if (twin.type.label === "Autre") twin.type = w.type;
-    for (const k of ["kcal", "km", "hr"]) twin[k] ??= w[k];
+  for (const w of Object.values(all).sort((a, b) => a.start - b.start)) {
+    const type = typeOf(w.name);
+    const twin = kept.some((x) => x.type.label === type.label &&
+      Math.min(x.end, w.end) - Math.max(x.start, w.start) > 0.5 * Math.min(x.end - x.start, w.end - w.start));
+    if (!twin) kept.push({ ...w, type });
   }
-  return kept.sort((a, b) => a.start - b.start);
+  return kept;
+}
+
+export const mondayOf = (day) => addDays(day, -((new Date(day + "T12:00:00Z").getUTCDay() + 6) % 7));
+
+// Temps par activité pour la semaine (lundi → dimanche) qui contient ce jour, du plus long au plus court.
+export function weekTotals(workouts, day) {
+  const from = mondayOf(day), to = addDays(from, 6), tot = {};
+  for (const w of workouts) {
+    if (w.day < from || w.day > to) continue;
+    const t = (tot[w.type.label] ||= { ...w.type, n: 0, min: 0 });
+    t.n++; t.min += w.min;
+  }
+  return Object.values(tot).sort((a, b) => b.min - a.min);
 }
 
 // Une couleur par type, jamais partagée, qui ne change plus une fois attribuée.
@@ -243,17 +190,11 @@ export const addDays = (day, n) => new Date(Date.parse(day + "T12:00:00Z") + n *
 export const localDay = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-const lastDay = (days) => Object.keys(days || {}).sort().pop();
-
-// Dernière valeur, prise chez la source préférée sauf si elle a plus de 3 jours de retard.
-export function latest(store, m) {
-  const other = m.prefer === "oura" ? "apple" : "oura";
-  const a = lastDay(store[m.prefer][m.k]), b = lastDay(store[other][m.k]);
-  if (!a && !b) return null;
-  const source = a && (!b || addDays(a, 3) >= b) ? m.prefer : other;
-  const day = source === m.prefer ? a : b;
-  const days = store[source][m.k];
+export function latest(store, k) {
+  const days = store.oura[k] || {};
+  const day = Object.keys(days).sort().pop();
+  if (!day) return null;
   const prev = [];
   for (let i = 1; i <= 30; i++) { const v = days[addDays(day, -i)]; if (v != null) prev.push(v); }
-  return { source, day, value: days[day], mean: prev.length >= 7 ? prev.reduce((x, y) => x + y, 0) / prev.length : null };
+  return { day, value: days[day], mean: prev.length >= 7 ? prev.reduce((x, y) => x + y, 0) / prev.length : null };
 }

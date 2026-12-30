@@ -1,15 +1,13 @@
-// Serveur unique : héberge l'app (dossier public/), reçoit Apple Watch, interroge Oura.
+// Serveur unique : héberge l'app (dossier public/), reçoit les séances Apple Watch, interroge Oura.
 //   POST /api/apple          ← Health Auto Export       (Authorization: Bearer HAE_TOKEN)
 //   GET  /api/data           → l'app                    (Authorization: Bearer APP_TOKEN)
 //   POST /api/oura/connect   → adresse d'autorisation   (idem)
 //   GET  /api/oura/callback  ← retour d'Oura
 //   cron                     → récupère Oura toutes les heures
-import { APPLE_NAMES } from "../public/core.js";
 
 const OURA_AUTH = "https://cloud.ouraring.com/oauth/authorize";
 const OURA_TOKEN = "https://api.ouraring.com/oauth/token";
 const OURA_API = "https://api.ouraring.com/v2/usercollection";
-const KEEP_DAYS = 730; // mesures ; les entraînements ne sont jamais effacés
 
 const json = (o, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -31,10 +29,10 @@ export default {
       if (!url.pathname.startsWith("/api/")) return json({ error: "not found" }, 404);
       if (!bearer(req, env.APP_TOKEN)) return json({ error: "unauthorized" }, 401);
       if (route === "GET /api/data") {
-        const [metrics, workouts, oura, tokens, status] = await Promise.all(
-          ["apple:metrics", "apple:workouts", "oura:data", "oura:tokens", "oura:status"].map((k) => env.HEALTH.get(k, "json")));
+        const [workouts, oura, tokens, status] = await Promise.all(
+          ["apple:workouts", "oura:data", "oura:tokens", "oura:status"].map((k) => env.HEALTH.get(k, "json")));
         return json({
-          apple: { metrics: Object.values(metrics || {}).map((m) => ({ ...m, data: Object.values(m.data) })), workouts: Object.values(workouts || {}) },
+          apple: { workouts: Object.values(workouts || {}) },
           oura: Object.fromEntries(Object.entries(oura || {}).map(([k, v]) => [k, Object.values(v)])),
           ouraConnected: !!tokens, ouraStatus: status,
         });
@@ -44,7 +42,7 @@ export default {
         const exp = String(Date.now() + 10 * 60000);
         const q = new URLSearchParams({
           response_type: "code", client_id: env.OURA_CLIENT_ID, redirect_uri: `${url.origin}/api/oura/callback`,
-          scope: "daily workout spo2", state: `${exp}.${await sign(env, exp)}`,
+          scope: "daily spo2", state: `${exp}.${await sign(env, exp)}`,
         });
         return json({ url: `${OURA_AUTH}?${q}` });
       }
@@ -60,37 +58,18 @@ export default {
 };
 
 // ---------- Apple ----------
-// Une date déjà connue est REMPLACÉE : le total de pas du jour grandit d'un envoi à l'autre.
-// Seuls les champs utiles sont gardés (pas de tracé GPS ni de FC seconde par seconde).
+// Seuls les entraînements sont gardés, sans tracé GPS ni fréquence cardiaque détaillée.
 async function saveApple(env, d) {
-  const out = { ok: true, metrics: 0, workouts: 0 };
-  const wanted = (d.metrics || []).filter((m) => APPLE_NAMES.includes(String(m.name).toLowerCase()));
-  if (wanted.length) {
-    const store = (await env.HEALTH.get("apple:metrics", "json")) || {};
-    const cut = new Date(Date.now() - KEEP_DAYS * 864e5).toISOString().slice(0, 10);
-    for (const m of wanted) {
-      const s = (store[m.name] ||= { name: m.name, data: {} });
-      s.units = m.units;
-      for (const p of m.data || []) {
-        const key = p.date || p.sleepEnd;
-        if (!key) continue;
-        s.data[key] = pick(p, ["date", "qty", "Avg", "totalSleep", "asleep", "core", "deep", "rem", "sleepEnd"]);
-        out.metrics++;
-      }
-      for (const k of Object.keys(s.data)) if (k < cut) delete s.data[k];
-    }
-    await env.HEALTH.put("apple:metrics", JSON.stringify(store));
-  }
+  const out = { ok: true, workouts: 0 };
   if (d.workouts?.length) {
     const store = (await env.HEALTH.get("apple:workouts", "json")) || {};
     for (const w of d.workouts) {
       if (!w.start) continue;
       store[w.id || `${w.name}|${w.start}`] =
-        pick(w, ["id", "name", "start", "end", "duration", "distance", "avgHeartRate"]);
+        pick(w, ["id", "name", "start", "end", "duration", "distance"]);
       const slim = store[w.id || `${w.name}|${w.start}`];
       const e = w.activeEnergyBurned ?? w.activeEnergy;
       if (e && !Array.isArray(e)) slim.activeEnergyBurned = e;
-      if (!slim.avgHeartRate && w.heartRate?.avg) slim.avgHeartRate = w.heartRate.avg;
       out.workouts++;
     }
     await env.HEALTH.put("apple:workouts", JSON.stringify(store));
@@ -136,7 +115,6 @@ const OURA_FIELDS = {
   daily_activity: ["day", "score", "steps", "active_calories"],
   daily_spo2: ["day", "spo2_percentage"],
   sleep: ["day", "type", "total_sleep_duration", "average_hrv", "lowest_heart_rate", "average_breath"],
-  workout: ["id", "day", "activity", "start_datetime", "end_datetime", "calories", "distance"],
 };
 
 export async function syncOura(env, days) {
