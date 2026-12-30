@@ -7,6 +7,7 @@
 //   cron                     → récupère Oura toutes les heures
 
 import { mergeInto, parseApple, parseOura, summary } from "../public/core.js";
+import files from "./files.gen.js"; // créé par build.js
 
 const OURA_AUTH = "https://cloud.ouraring.com/oauth/authorize";
 const OURA_TOKEN = "https://api.ouraring.com/oauth/token";
@@ -29,7 +30,7 @@ export default {
         return json(await saveApple(env, body?.data ?? body ?? {}));
       }
       if (route === "GET /api/oura/callback") return await ouraCallback(url, env);
-      if (!url.pathname.startsWith("/api/")) return json({ error: "not found" }, 404);
+      if (!url.pathname.startsWith("/api/")) return page(req, url.pathname);
       if (!bearer(req, env.APP_TOKEN)) return json({ error: "unauthorized" }, 401);
       if (route === "GET /api/data") {
         const [workouts, oura, tokens, status] = await Promise.all(
@@ -66,6 +67,15 @@ export default {
     await syncOura(env, 14);
   },
 };
+
+function page(req, path) {
+  const f = Object.hasOwn(files, path) ? files[path] : path === "/" ? files["/index.html"] : null;
+  if (!f || (req.method !== "GET" && req.method !== "HEAD")) return new Response("Introuvable", { status: 404 });
+  const headers = { "content-type": f.type, etag: f.etag, "cache-control": "no-cache", "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer", "content-security-policy": "default-src 'self'; frame-ancestors 'none'" };
+  if (req.headers.get("if-none-match") === f.etag) return new Response(null, { status: 304, headers });
+  return new Response(req.method === "HEAD" ? null : Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0)), { headers });
+}
 
 // ---------- Apple ----------
 // Seuls les entraînements sont gardés, sans tracé GPS ni fréquence cardiaque détaillée.

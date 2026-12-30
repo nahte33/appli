@@ -64,6 +64,14 @@ test("serveur : jetons séparés, et refus si aucun secret n'est défini", async
   delete e.APP_TOKEN;
   assert.equal((await call(e, "GET", "/api/data", "undefined")).status, 401);
 });
+test("serveur : sert les fichiers de l'app", async () => {
+  const e = env();
+  const r = await call(e, "GET", "/");
+  assert.match(r.headers.get("content-type"), /text\/html/);
+  assert.match(await r.text(), /<title>Ma santé/);
+  assert.match((await call(e, "GET", "/app.js")).headers.get("content-type"), /javascript/);
+  for (const p of ["/nope", "/constructor", "/worker.js"]) assert.equal((await call(e, "GET", p)).status, 404);
+});
 test("serveur : séance renvoyée non doublée, ni GPS ni mesures gardés", async () => {
   const e = env(), send = () => call(e, "POST", "/api/apple", "hae", { data: { metrics: [{ name: "step_count", data: [{ date: "2026-10-04", qty: 1 }] }], workouts: [aw("Outdoor Run", "18:00", "18:30", { id: "a", route: [{ lat: 1 }] })] } });
   await send(); await send();

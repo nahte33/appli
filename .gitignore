@@ -4,3 +4,4 @@ node_modules/
 .env
 output/
 tokens.json
+src/files.gen.js

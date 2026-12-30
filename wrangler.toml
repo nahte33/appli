@@ -1,9 +1,11 @@
 name = "appli"
 main = "src/worker.js"
 compatibility_date = "2026-01-01"
+workers_dev = true
+preview_urls = false
 
-[assets]
-directory = "./public"
+[build]
+command = "node build.js"
 
 # Sans "id", Cloudflare crée l'espace de stockage au premier déploiement.
 [[kv_namespaces]]
