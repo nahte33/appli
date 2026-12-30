@@ -39,8 +39,9 @@ Faire ensuite un export manuel sur une longue période pour récupérer l'histor
 ### 5. Sur l'iPhone
 Ouvrir l'adresse dans Safari → Partager → **Sur l'écran d'accueil**, puis saisir le code dans ⚙︎.
 
-## Sans serveur
-⚙︎ → **Importer un fichier** accepte un export JSON d'entraînements de Health Auto Export et les fichiers `oura_brut_….json` du script Oura.
+## Sans serveur (GitHub Pages)
+GitHub → **Settings** → **Pages** → *Deploy from a branch* → branche par défaut, dossier `/ (root)`. L'app est à `https://TONPSEUDO.github.io/appli/`.
+Les données s'ajoutent alors à la main et restent sur l'appareil : ⚙︎ → **Importer un fichier** accepte un export JSON d'entraînements de Health Auto Export et les fichiers `oura_brut_….json` du script Oura.
 
 ## Développement
 `npm install`, `npm test`, `npm run dev` (secrets locaux dans `.dev.vars`).
