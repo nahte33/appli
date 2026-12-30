@@ -73,6 +73,17 @@ test("serveur : séance renvoyée non doublée, ni GPS ni mesures gardés", asyn
   assert.ok(!("route" in d.apple.workouts[0]));
   assert.deepEqual([...e.kv.keys()], ["apple:workouts"]);
 });
+test("serveur : résumé du widget, protégé", async () => {
+  const e = env();
+  assert.equal((await call(e, "GET", "/api/widget?day=2026-10-04")).status, 401);
+  assert.equal((await call(e, "GET", "/api/widget", "app")).status, 400);
+  assert.deepEqual((await (await call(e, "GET", "/api/widget?day=2026-10-04", "app")).json()).week, []);
+  await call(e, "POST", "/api/apple", "hae", { data: { workouts: [aw("Outdoor Run", "18:00", "18:30")] } });
+  e.kv.set("oura:data", JSON.stringify({ daily_readiness: { x: { day: "2026-10-04", score: 82 } } }));
+  const s = await (await call(e, "GET", "/api/widget?day=2026-10-04", "app")).json();
+  assert.equal(s.readiness.value, 82); assert.equal(s.sleep, null);
+  assert.deepEqual(s.week, [{ label: "Course", icon: "🏃", min: 30, color: assignColors(["Course"]).Course }]);
+});
 test("serveur : connexion Oura, état signé, renouvellement du jeton", async (t) => {
   const e = env(), asked = [];
   let refresh = 200;

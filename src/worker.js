@@ -1,9 +1,12 @@
 // Serveur unique : héberge l'app (dossier public/), reçoit les séances Apple Watch, interroge Oura.
 //   POST /api/apple          ← Health Auto Export       (Authorization: Bearer HAE_TOKEN)
 //   GET  /api/data           → l'app                    (Authorization: Bearer APP_TOKEN)
+//   GET  /api/widget?day=…   → résumé pour le widget    (idem)
 //   POST /api/oura/connect   → adresse d'autorisation   (idem)
 //   GET  /api/oura/callback  ← retour d'Oura
 //   cron                     → récupère Oura toutes les heures
+
+import { mergeInto, parseApple, parseOura, summary } from "../public/core.js";
 
 const OURA_AUTH = "https://cloud.ouraring.com/oauth/authorize";
 const OURA_TOKEN = "https://api.ouraring.com/oauth/token";
@@ -36,6 +39,13 @@ export default {
           oura: Object.fromEntries(Object.entries(oura || {}).map(([k, v]) => [k, Object.values(v)])),
           ouraConnected: !!tokens, ouraStatus: status,
         });
+      }
+      if (route === "GET /api/widget") {
+        const day = url.searchParams.get("day");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day || "")) return json({ error: "day manquant" }, 400);
+        const [workouts, oura] = await Promise.all(["apple:workouts", "oura:data"].map((k) => env.HEALTH.get(k, "json")));
+        const lists = Object.fromEntries(Object.entries(oura || {}).map(([k, v]) => [k, Object.values(v)]));
+        return json(summary(mergeInto(parseApple({ workouts: Object.values(workouts || {}) }), parseOura(lists)), day));
       }
       if (route === "POST /api/oura/connect") {
         if (!env.OURA_CLIENT_ID || !env.OURA_CLIENT_SECRET) return json({ error: "OURA_CLIENT_ID / OURA_CLIENT_SECRET manquants" }, 500);

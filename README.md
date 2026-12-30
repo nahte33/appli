@@ -39,6 +39,11 @@ Faire ensuite un export manuel sur une longue période pour récupérer l'histor
 ### 5. Sur l'iPhone
 Ouvrir l'adresse dans Safari → Partager → **Sur l'écran d'accueil**, puis saisir le code dans ⚙︎.
 
+### 6. Widget iPhone
+1. Installer l'app gratuite **Scriptable** (App Store).
+2. Scriptable → **+** → coller le contenu de [`widget/ma-sante.js`](widget/ma-sante.js), nommer le script « Ma santé », puis ▶︎ : saisir l'adresse de l'app et `APP_TOKEN` (gardés dans le trousseau de l'iPhone).
+3. Écran d'accueil : appui long → **Modifier** → **Ajouter un widget** → **Scriptable**, petit ou moyen. Appui long sur le widget → **Modifier le widget** → Script : « Ma santé ».
+
 ## Sans serveur (GitHub Pages)
 GitHub → **Settings** → **Pages** → *Deploy from a branch* → branche par défaut, dossier `/ (root)`. L'app est à `https://TONPSEUDO.github.io/appli/`.
 Les données s'ajoutent alors à la main et restent sur l'appareil : ⚙︎ → **Importer un fichier** accepte un export JSON d'entraînements de Health Auto Export et les fichiers `oura_brut_….json` du script Oura.

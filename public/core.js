@@ -161,16 +161,16 @@ export function weekTotals(workouts, day) {
 // Une couleur par type, jamais partagée, qui ne change plus une fois attribuée.
 export const PALETTE = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647",
   "#0b4f6c", "#8a5a2b", "#a8c93a", "#8d99ae", "#7a1f5c", "#5fd0ee", "#4a4a4a", "#c9a7f5"];
+const EXTRA = ["#9aa0a6", "#2e2a72", "#b5651d", "#ffb3a7"]; // « Autre » et types inconnus
 export function assignColors(labels, saved = {}) {
   const out = { ...saved };
   const used = new Set(Object.values(out).map((c) => c.toLowerCase()));
   for (const l of labels) {
     if (out[l]) continue;
-    let c = PALETTE.find((x) => !used.has(x));
-    for (let i = 0; !c || used.has(c); i++) {
-      const n = (i * 2654435 + 0x3a7f11) % 0xffffff;
-      c = "#" + n.toString(16).padStart(6, "0");
-    }
+    // Un type connu a toujours la même couleur, dans l'app comme dans le widget.
+    let c = PALETTE[TYPES.findIndex(([x]) => x === l)];
+    if (!c || used.has(c)) c = EXTRA.find((x) => !used.has(x));
+    for (let i = 0; !c || used.has(c); i++) c = "#" + ((i * 2654435 + 0x3a7f11) % 0xffffff).toString(16).padStart(6, "0");
     out[l] = c;
     used.add(c);
   }
@@ -197,4 +197,15 @@ export function latest(store, k) {
   const prev = [];
   for (let i = 1; i <= 30; i++) { const v = days[addDays(day, -i)]; if (v != null) prev.push(v); }
   return { day, value: days[day], mean: prev.length >= 7 ? prev.reduce((x, y) => x + y, 0) / prev.length : null };
+}
+
+// Résumé pour le widget : dernières valeurs Oura et semaine d'entraînement en cours.
+export function summary(store, today) {
+  const last = (k) => { const l = latest(store, k); return l && { day: l.day, value: l.value }; };
+  const week = weekTotals(listWorkouts(store.workouts), today);
+  const colors = assignColors(week.map((t) => t.label));
+  return {
+    ...Object.fromEntries(["readiness", "sleepScore", "activityScore", "sleep", "hrv", "rhr"].map((k) => [k, last(k)])),
+    week: week.map((t) => ({ label: t.label, icon: t.icon, min: Math.round(t.min), color: colors[t.label] })),
+  };
 }
